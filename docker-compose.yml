@@ -1,0 +1,67 @@
+# Proton-Mail-MCP-Server
+# Start:   docker compose up -d --build
+# Logs:    docker compose logs -f
+# Stopp:   docker compose down
+#
+# Die Proton Mail Bridge läuft als Desktop-App auf dem Windows-Host; der Container
+# erreicht sie über host.docker.internal. Öffentlich wird der Server NICHT über Docker,
+# sondern über Tailscale Funnel auf dem Host (siehe README).
+
+services:
+  mcp:
+    build: .
+    image: proton-mail-mcp:latest
+    container_name: proton-mail-mcp
+    restart: unless-stopped
+
+    # Nicht geheime Einstellungen aus der .env; Werte unter "environment" haben Vorrang.
+    env_file: .env
+    environment:
+      TZ: ${TZ:-Europe/Berlin}        # sonst UTC: Mail-Zeiten wären für Claude eine Stunde daneben
+      BRIDGE_HOST: host.docker.internal
+      HTTP_HOST: 0.0.0.0              # im Container; nach außen nur über 127.0.0.1 (siehe ports)
+      HTTP_PORT: "8765"
+      DATA_DIR: /data
+      BRIDGE_PASSWORD_FILE: /run/secrets/bridge_password
+      OAUTH_PASSWORD_HASH_FILE: /run/secrets/oauth_password_hash
+      OAUTH_TOTP_SECRET_FILE: /run/secrets/oauth_totp_secret
+
+    # Docker Secrets: als Datei eingehängt, erscheinen NICHT in "docker inspect".
+    secrets:
+      - bridge_password
+      - oauth_password_hash
+      - oauth_totp_secret
+
+    # Nur an die Loopback-Adresse des Hosts binden – nicht im LAN erreichbar.
+    ports:
+      - "127.0.0.1:8765:8765"
+
+    volumes:
+      - mcp-data:/data                # OAuth-Clients, Refresh-Token-Hashes, Thread-Header
+
+    # Härtung
+    read_only: true                   # Root-Dateisystem schreibgeschützt
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    cap_drop: [ALL]                   # keine Linux-Capabilities
+    security_opt:
+      - no-new-privileges:true        # kein Rechteaufstieg (setuid o. ä.)
+    mem_limit: 256m
+    pids_limit: 100
+
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+secrets:
+  bridge_password:
+    file: ./secrets/bridge_password.txt
+  oauth_password_hash:
+    file: ./secrets/oauth_password_hash.txt
+  oauth_totp_secret:
+    file: ./secrets/oauth_totp_secret.txt
+
+volumes:
+  mcp-data:

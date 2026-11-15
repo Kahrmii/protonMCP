@@ -1,0 +1,17 @@
+# Secrets – niemals committen
+.env
+secrets/
+*.pem
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Logs
+logs/
+*.log
+
+# Lokaler Zustand des Servers
+data/

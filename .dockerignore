@@ -1,0 +1,5 @@
+# Nur Quellcode und Lock-Datei gehören ins Image – keine Secrets, keine lokalen Daten.
+*
+!src/
+!requirements.lock
+**/__pycache__

@@ -1,0 +1,3 @@
+# Einheitlich LF – Dateien landen im Linux-Container
+* text=auto eol=lf
+*.png binary
