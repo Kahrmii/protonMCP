@@ -15,3 +15,7 @@ logs/
 
 # Lokaler Zustand des Servers
 data/
+
+# Standard-Anhangordner (Inhalt nicht ins Repo)
+attachments/*
+!attachments/.gitkeep

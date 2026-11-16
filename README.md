@@ -74,10 +74,14 @@ Alle Beschreibungen sind deutsch und auf Sprachbedienung ausgelegt. Antworten si
 | `verschieben` | ordnen | nicht nach Gesendet/Entwürfe/Papierkorb/All Mail |
 | `archivieren` | ordnen | |
 | `in_papierkorb` | ordnen | als *destruktiv* markiert – **endgültiges Löschen gibt es nicht** |
-| `entwurf_erstellen` | schreiben | sendet nichts |
-| `antworten` | schreiben | Antwort-Entwurf mit richtigem Thread und Zitat; sendet nichts |
-| `entwurf_senden` | senden | nur mit `SEND_ENABLED=true` registriert |
-| `mail_senden` | senden | nur mit `SEND_ENABLED=true` registriert |
+| `dateien_auflisten` | lesen | Dateien im freigegebenen Anhang-Ordner (nur Name/Typ/Größe); nur wenn ein Ordner eingerichtet ist |
+| `entwurf_erstellen` | schreiben | sendet nichts; optional `anhaenge` aus dem freigegebenen Ordner |
+| `antworten` | schreiben | Antwort-Entwurf mit richtigem Thread und Zitat; optional `anhaenge`; sendet nichts |
+| `entwurf_senden` | senden | nur mit `SEND_ENABLED=true` registriert; **lehnt Entwürfe mit Anhängen ab** |
+| `mail_senden` | senden | nur mit `SEND_ENABLED=true` registriert; hat keinen Anhang-Parameter |
+
+**Anhänge gibt es nur im Entwurf.** Dateien aus genau einem freigegebenen Ordner können an Entwürfe gehängt werden;
+gesendet werden solche Entwürfe ausschließlich von dir selbst in Proton Mail. Claude sieht nur Dateinamen, nie Inhalte.
 
 ---
 
@@ -112,11 +116,16 @@ copy .env.example .env
    PUBLIC_URL=https://<geraet>.<tailnet>.ts.net
    ALLOWED_HOSTS=127.0.0.1:*,localhost:*,<geraet>.<tailnet>.ts.net,<geraet>.<tailnet>.ts.net:443
    ```
-6. **Container starten**:
+6. **Optional – Anhang-Ordner** in der `.env` (wird schreibgeschützt nach `/attachments` eingehängt):
+   ```
+   ATTACHMENT_HOST_DIR=C:\Pfad\zu\deinem\Ordner
+   ```
+   Ohne Eintrag wird der leere Projektordner `attachments/` verwendet. Pfad ändern → `docker compose up -d`.
+7. **Container starten**:
    ```bash
    docker compose up -d --build
    ```
-7. **Funnel einschalten** (beim ersten Mal gibt Tailscale einen Freischalt-Link aus):
+8. **Funnel einschalten** (beim ersten Mal gibt Tailscale einen Freischalt-Link aus):
    ```bash
    tailscale funnel --bg 8765
    ```
@@ -197,7 +206,7 @@ geänderte Secret-*Inhalte* nicht als Konfigurationsänderung.)
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-68 Testfälle (teils parametrisiert, insgesamt 72 Durchläufe) ohne Netzwerk: Textbereinigung, Suche, Ordnen gegen
+79 Testfälle (teils parametrisiert, insgesamt 94 Durchläufe) ohne Netzwerk: Textbereinigung, Suche, Ordnen gegen
 einen Fake-IMAP-Client (u. a. „nie EXPUNGE außerhalb von Label-Ordnern“), Sendeschutz, kompletter OAuth-Flow
 gegen die echte App (PKCE, Code-Wiederverwendung, fremde Redirects, Sperre, Refresh-Rotation mit
 Wiederverwendungs-Erkennung, Widerruf) und RFC-6238-Testvektoren.
@@ -292,7 +301,8 @@ wo Daten das Postfach **verlassen**:
 | **Senden standardmäßig aus** | Ohne `SEND_ENABLED=true` existieren die Sende-Tools für Claude nicht |
 | **Nur bekannte Empfänger** | Gesendet wird nur an Adressen mit bisherigem Mailverkehr – `evil@example` wird abgelehnt |
 | Sendelimit | max. 10 Mails/Stunde, max. 5 Empfänger |
-| Kein Weiterleiten, keine Anhänge | Postfachinhalte lassen sich nicht als Anhang abziehen |
+| Kein Weiterleiten | Postfachinhalte lassen sich nicht als Anhang abziehen |
+| **Anhänge nur im Entwurf** | Dateien aus dem freigegebenen Ordner landen nur in Entwürfen; beide Sende-Tools lehnen Mails mit Anhängen hart ab. Abschicken kannst nur du in Proton Mail. Pfade außerhalb des Ordners (`..`, absolute Pfade, Verknüpfungen) werden abgewiesen; der Ordner ist im Container schreibgeschützt |
 | Entwurf → Bestätigung | Tool-Beschreibungen verlangen Vorlesen + ausdrückliche Zustimmung; Sende-Tools sind als *destruktiv* markiert, claude.ai fragt nach |
 | Kein endgültiges Löschen | Schlimmster Fall beim Ordnen: Mails landen im Papierkorb / Archiv – wiederherstellbar |
 
@@ -304,6 +314,10 @@ wo Daten das Postfach **verlassen**:
   erzeugen, könnte eine Injection Daten über *diese* Wege abfließen lassen (z. B. Mailinhalt in einer URL).
   Das liegt außerhalb dieses Servers. Empfehlung: Mail-Aufgaben in Chats ohne Web-Abruf erledigen und
   Tool-Freigaben in claude.ai nicht pauschal auf „immer erlauben“ stellen.
+- **Anhang im Entwurf übersehen:** Eine Injection könnte Claude dazu bringen, eine Datei aus dem freigegebenen
+  Ordner an einen Antwort-Entwurf an den Angreifer zu hängen. Sie verlässt das Postfach erst, wenn **du** den
+  Entwurf in Proton sendest – also vor dem Senden immer Empfänger und Anhänge prüfen. Lege in den Ordner nur, was
+  du bewusst anhängen willst.
 - **Durcheinander statt Datenabfluss:** Eine Injection könnte Mails massenhaft archivieren, in den Papierkorb
   verschieben oder als gelesen markieren. Ärgerlich, aber umkehrbar.
 

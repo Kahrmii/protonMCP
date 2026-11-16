@@ -41,7 +41,7 @@ def _count(result: Any) -> int | None:
     if isinstance(result, dict):
         if isinstance(result.get("erledigt"), int):
             return result["erledigt"]
-        for key in ("treffer", "ordner", "nachrichten", "anhaenge"):
+        for key in ("treffer", "ordner", "nachrichten", "anhaenge", "dateien"):
             if isinstance(result.get(key), list):
                 return len(result[key])
     if isinstance(result, list):

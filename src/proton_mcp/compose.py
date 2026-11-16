@@ -65,6 +65,18 @@ def build_message(sender: str, to: list[str], subject: str, text: str, cc: list[
     return msg
 
 
+def add_attachments(msg: EmailMessage, files) -> None:
+    """Hängt Dateien an (nur für Entwürfe – Sende-Tools lehnen Mails mit Anhängen ab)."""
+    for f in files:
+        maintype, _, subtype = f.mime_type.partition("/")
+        msg.add_attachment(f.path.read_bytes(), maintype=maintype, subtype=subtype or "octet-stream",
+                           filename=f.name.rsplit("/", 1)[-1])
+
+
+def has_attachments(msg: EmailMessage) -> bool:
+    return any(True for _ in msg.iter_attachments()) if msg.is_multipart() else False
+
+
 def reply_subject(subject: str) -> str:
     subject = " ".join(str(subject or "").split())
     return subject if re.match(r"^(re|aw|antw)\s*:", subject, re.IGNORECASE) else f"Re: {subject}"
@@ -102,13 +114,15 @@ def build_reply(original: EmailMessage, sender: str, text: str, reply_all: bool,
 
 def summarize_outgoing(msg: EmailMessage) -> dict:
     """Kompakte Zusammenfassung zum Vorlesen/Bestätigen (ohne zitierten Verlauf)."""
-    text = msg.get_content()
+    body = msg.get_body(preferencelist=("plain",)) if msg.is_multipart() else msg
+    text = body.get_content() if body is not None else ""
     own_text = _QUOTE_HEADER.split(text, maxsplit=1)[0].strip()
     return {
         "an": [a for _n, a in getaddresses([str(msg.get("To") or "")]) if a],
         "cc": [a for _n, a in getaddresses([str(msg.get("Cc") or "")]) if a],
         "betreff": str(msg["Subject"]),
         "text": own_text,
+        "anhaenge": [p.get_filename() for p in msg.iter_attachments()] if msg.is_multipart() else [],
     }
 
 

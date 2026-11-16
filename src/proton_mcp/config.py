@@ -44,6 +44,11 @@ class Settings:
     max_recipients: int = 5
     # Ablage für kleinen Zustand (Thread-Header von Antwort-Entwürfen); im Container ein Volume
     data_dir: str = "data"
+    # --- Anhänge (nur für Entwürfe) ---
+    attachment_dir: str = ""                # leer = Funktion aus
+    max_attachments: int = 10
+    max_attachment_bytes: int = 20 * 1024 * 1024
+    max_attachments_total_bytes: int = 25 * 1024 * 1024   # Proton-Limit pro Mail
     # --- OAuth ---
     # Öffentliche Basis-URL, unter der claude.ai den Server erreicht (z. B. https://pc.tailnet.ts.net)
     public_url: str = ""
@@ -89,6 +94,10 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         send_limit_per_hour=int(env.get("SEND_LIMIT_PER_HOUR", "10")),
         max_recipients=int(env.get("MAX_RECIPIENTS", "5")),
         data_dir=env.get("DATA_DIR", "data"),
+        attachment_dir=env.get("ATTACHMENT_DIR", "").strip(),
+        max_attachments=int(env.get("MAX_ATTACHMENTS", "10")),
+        max_attachment_bytes=int(float(env.get("MAX_ATTACHMENT_MB", "20")) * 1024 * 1024),
+        max_attachments_total_bytes=int(float(env.get("MAX_ATTACHMENTS_TOTAL_MB", "25")) * 1024 * 1024),
         public_url=env.get("PUBLIC_URL", "").strip().rstrip("/"),
         oauth_password_hash=_read_secret(env, "OAUTH_PASSWORD_HASH"),
         oauth_totp_secret=_read_secret(env, "OAUTH_TOTP_SECRET"),

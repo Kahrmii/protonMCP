@@ -22,6 +22,7 @@ services:
       HTTP_HOST: 0.0.0.0              # im Container; nach außen nur über 127.0.0.1 (siehe ports)
       HTTP_PORT: "8765"
       DATA_DIR: /data
+      ATTACHMENT_DIR: /attachments    # Anhang-Ordner (nur für Entwürfe), siehe volumes
       BRIDGE_PASSWORD_FILE: /run/secrets/bridge_password
       OAUTH_PASSWORD_HASH_FILE: /run/secrets/oauth_password_hash
       OAUTH_TOTP_SECRET_FILE: /run/secrets/oauth_totp_secret
@@ -38,6 +39,12 @@ services:
 
     volumes:
       - mcp-data:/data                # OAuth-Clients, Refresh-Token-Hashes, Thread-Header
+      # Freigegebener Ordner für Entwurfs-Anhänge – SCHREIBGESCHÜTZT. Der Host-Pfad steht in der .env
+      # (ATTACHMENT_HOST_DIR), damit kein persönlicher Pfad im Repo landet.
+      - type: bind
+        source: ${ATTACHMENT_HOST_DIR:-./attachments}
+        target: /attachments
+        read_only: true
 
     # Härtung
     read_only: true                   # Root-Dateisystem schreibgeschützt

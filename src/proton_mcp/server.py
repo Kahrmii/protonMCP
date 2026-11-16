@@ -22,8 +22,9 @@ from starlette.requests import Request
 from starlette.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 
 from .audit import RateLimiter, audited, log as audit_log
-from .compose import (build_message, build_reply, check_recipient_count, domains, header_addresses,
-                      normalize_addresses, summarize_outgoing)
+from .attachments import list_files, resolve_files
+from .compose import (add_attachments, build_message, build_reply, check_recipient_count, domains, has_attachments,
+                      header_addresses, normalize_addresses, summarize_outgoing)
 from .config import Settings, load_settings
 from .imap_client import MailError, MailStore, build_search_criteria, describe_message, parse_id
 from .oauth import SCOPE, PersonalOAuthProvider, login_page, security_headers
@@ -53,6 +54,8 @@ MailIds = Annotated[list[str], Field(min_length=1, max_length=50,
                                      description="Eine oder mehrere Mail-IDs aus mails_suchen, z. B. ['INBOX:123']")]
 Recipients = Annotated[list[str], Field(min_length=1, max_length=10,
                                         description="E-Mail-Adressen, z. B. ['max@example.com']")]
+AttachmentNames = Annotated[list[str] | None, Field(max_length=10, description=(
+    "Optionale Dateien aus dem freigegebenen Ordner, exakt wie von dateien_auflisten angezeigt, z. B. ['Lebenslauf.pdf']"))]
 CcRecipients = Annotated[list[str] | None, Field(max_length=10, description="Optionale Kopie-Empfänger (Cc)")]
 Subject = Annotated[str, Field(min_length=1, max_length=200, description="Betreff")]
 BodyText = Annotated[str, Field(min_length=1, max_length=20000, description="Text der Mail (Klartext, mit Anrede und Gruß)")]
@@ -297,8 +300,20 @@ def build_server(settings: Settings, provider: PersonalOAuthProvider | None = No
                   "Nur als Entwurf gespeichert. Senden ist auf diesem Server abgeschaltet – der Nutzer kann "
                   "den Entwurf in Proton Mail selbst prüfen und abschicken.")
 
+    attachment_hint = ("Entwurf enthält Anhänge. Mails mit Anhängen sendet dieser Server grundsätzlich nicht – "
+                       "der Nutzer prüft und sendet den Entwurf selbst in Proton Mail.")
+
+    def load_attachments(names: list[str] | None):
+        if not names:
+            return []
+        return resolve_files(settings.attachment_dir, names, settings.max_attachments,
+                             settings.max_attachment_bytes, settings.max_attachments_total_bytes)
+
     def guarded_send(msg) -> None:
         """Alle Schutzprüfungen vor dem Versand. Läuft im Worker-Thread."""
+        # Harte Regel: Anhänge verlassen das Postfach nie über diesen Server (nur als Entwurf erlaubt).
+        if has_attachments(msg):
+            raise MailError("Nicht gesendet: Mails mit Anhängen können nur in Proton Mail selbst gesendet werden.")
         to, cc = header_addresses(msg.get("To")), header_addresses(msg.get("Cc"))
         check_recipient_count(to, cc, settings.max_recipients)
         if settings.send_only_known_recipients:
@@ -316,36 +331,52 @@ def build_server(settings: Settings, provider: PersonalOAuthProvider | None = No
     @mcp.tool(annotations=DRAFT, structured_output=False, description=(
         "Legt eine neue Mail als Entwurf im Ordner 'Entwürfe' an. Sendet NICHTS. "
         "Gibt Empfänger, Betreff und Text zum Vorlesen zurück. Für Antworten auf eine vorhandene Mail "
-        "stattdessen antworten verwenden."))
+        "stattdessen antworten verwenden. Optional Dateien anhängen (Namen aus dateien_auflisten); "
+        "Entwürfe mit Anhängen sendet der Nutzer selbst in Proton Mail."))
     @compact
     @audit
-    async def entwurf_erstellen(an: Recipients, betreff: Subject, text: BodyText, cc: CcRecipients = None) -> dict:
+    async def entwurf_erstellen(an: Recipients, betreff: Subject, text: BodyText, cc: CcRecipients = None,
+                                anhaenge: AttachmentNames = None) -> dict:
         to, cc_list = normalize_addresses(an), normalize_addresses(cc)
         check_recipient_count(to, cc_list, settings.max_recipients)
         msg = build_message(sender, to, betreff, text, cc_list)
+        files = await asyncio.to_thread(load_attachments, anhaenge)
+        await asyncio.to_thread(add_attachments, msg, files)
         draft_id = await asyncio.to_thread(store.append_draft, msg)
-        return {"entwurf_id": draft_id, **summarize_outgoing(msg), "hinweis": draft_hint}
+        return {"entwurf_id": draft_id, **summarize_outgoing(msg), "hinweis": attachment_hint if files else draft_hint}
 
     @mcp.tool(annotations=DRAFT, structured_output=False, description=(
         "Erstellt eine Antwort auf eine Mail als Entwurf (Betreff 'Re: …', richtige Empfänger, Verlauf zitiert). "
         "Sendet NICHTS. allen_antworten=true schließt alle ursprünglichen Empfänger ein. "
-        "Der text ist nur deine neue Antwort, ohne Zitat."))
+        "Der text ist nur deine neue Antwort, ohne Zitat. Optional Dateien anhängen (Namen aus dateien_auflisten)."))
     @compact
     @audit
     async def antworten(
         mail_id: Annotated[str, Field(description="ID der Mail, auf die geantwortet wird, z. B. 'INBOX:123'")],
         text: BodyText,
         allen_antworten: Annotated[bool, Field(description="true = an alle ursprünglichen Empfänger")] = False,
+        anhaenge: AttachmentNames = None,
     ) -> dict:
         folder, uid = parse_id(mail_id)
         original, flags, internal = await asyncio.to_thread(store.fetch_message, folder, uid)
         msg = build_reply(original, sender, text, allen_antworten, describe_message(mail_id, original, flags, internal)["datum"])
         check_recipient_count(header_addresses(msg["To"]), header_addresses(msg.get("Cc")), settings.max_recipients)
+        files = await asyncio.to_thread(load_attachments, anhaenge)
+        await asyncio.to_thread(add_attachments, msg, files)
         draft_id = await asyncio.to_thread(store.append_draft, msg)
         # Proton verwirft Thread-Header in Entwürfen -> selbst merken (nur Message-IDs).
         threading_state.remember(draft_id, str(msg["In-Reply-To"] or "").strip("<>") or None,
                                  [r.strip("<>") for r in str(msg["References"] or "").split()])
-        return {"entwurf_id": draft_id, **summarize_outgoing(msg), "hinweis": draft_hint}
+        return {"entwurf_id": draft_id, **summarize_outgoing(msg), "hinweis": attachment_hint if files else draft_hint}
+
+    if settings.attachment_dir:
+        @mcp.tool(annotations=READ_ONLY, structured_output=False, description=(
+            "Listet die Dateien im freigegebenen Anhang-Ordner (Name, Typ, Größe). Nur diese Dateien können an "
+            "Entwürfe angehängt werden (entwurf_erstellen / antworten, Parameter anhaenge). Zeigt keine Inhalte."))
+        @compact
+        @audit
+        async def dateien_auflisten() -> dict:
+            return {"dateien": await asyncio.to_thread(list_files, settings.attachment_dir)}
 
     if settings.send_enabled:
         @mcp.tool(annotations=SEND, structured_output=False, description=(
@@ -358,6 +389,9 @@ def build_server(settings: Settings, provider: PersonalOAuthProvider | None = No
             entwurf_id: Annotated[str, Field(description="ID aus entwurf_erstellen oder antworten, z. B. 'Drafts:12'")],
         ) -> dict:
             draft = await asyncio.to_thread(store.fetch_draft, entwurf_id)
+            if has_attachments(draft):
+                # Ohne diese Prüfung würde der Neuaufbau den Anhang still weglassen – also klar ablehnen.
+                raise MailError("Dieser Entwurf hat Anhänge und kann nur in Proton Mail selbst gesendet werden.")
             # Neu aufbauen statt Rohdaten durchreichen: gesendet wird genau das, was vorgelesen wurde.
             to, cc_list = header_addresses(draft.get("To")), header_addresses(draft.get("Cc"))
             body = draft.get_body(preferencelist=("plain",))
