@@ -1,5 +1,7 @@
 # Proton Mail MCP-Server
 
+🇩🇪 Deutsch · [🇬🇧 English](README.en.md)
+
 Eigener MCP-Server, der Claude (Browser, Handy-App, Sprachmodus) Zugriff auf ein Proton-Mail-Postfach gibt.
 Er läuft als Docker-Container auf dem eigenen Windows-PC, spricht über die **Proton Mail Bridge** per IMAP/SMTP
 mit Proton und ist über **Tailscale Funnel** per HTTPS erreichbar – geschützt durch **OAuth 2.1** mit Passwort + TOTP.
