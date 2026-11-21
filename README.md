@@ -142,7 +142,7 @@ copy .env.example .env
 ### Autostart
 
 Nach einem Neustart läuft alles von selbst wieder an, **sobald du dich bei Windows anmeldest**:
-Docker Desktop (Einstellung *Start when you sign in*) → Container (`restart: unless-stopped`);
+Docker Desktop (Einstellung *Start when you sign in*) → Container (`restart: always` – startet auch nach einem Windows-Neustart wieder; `unless-stopped` würde das Herunterfahren als manuellen Stopp werten und den Container aus lassen);
 Proton Bridge (Autostart-Ordner); Tailscale (Dienst) inkl. Funnel-Konfiguration.
 Startet der Container vor der Bridge, schlagen Tool-Aufrufe nur in den ersten Sekunden fehl.
 
@@ -155,7 +155,8 @@ Startet der Container vor der Bridge, schlagen Tool-Aufrufe nur in den ersten Se
 | Status / Health | `docker compose ps` |
 | Logs ansehen | `docker compose logs -f` |
 | Neu starten | `docker compose restart` |
-| Stoppen (bleibt aus, auch nach Neustart) | `docker compose stop` |
+| Kurz anhalten (startet beim nächsten Docker-Start wieder) | `docker compose stop` |
+| Dauerhaft ausschalten | `docker compose down` (wieder an: `docker compose up -d`) |
 | Öffentlich abschalten | `tailscale funnel --https=443 off` |
 | Funnel-Status | `tailscale funnel status` |
 | Senden einschalten | `.env`: `SEND_ENABLED=true`, dann `docker compose up -d` |

@@ -12,7 +12,7 @@ services:
     build: .
     image: proton-mail-mcp:latest
     container_name: proton-mail-mcp
-    restart: unless-stopped
+    restart: always                   # auch nach Windows-Neustart (unless-stopped zählt das Herunterfahren als manuellen Stopp)
 
     # Nicht geheime Einstellungen aus der .env; Werte unter "environment" haben Vorrang.
     env_file: .env
