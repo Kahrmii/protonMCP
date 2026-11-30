@@ -77,11 +77,14 @@ Alle Beschreibungen sind deutsch und auf Sprachbedienung ausgelegt. Antworten si
 | `dateien_auflisten` | lesen | Dateien im freigegebenen Anhang-Ordner (nur Name/Typ/Größe); nur wenn ein Ordner eingerichtet ist |
 | `entwurf_erstellen` | schreiben | sendet nichts; optional `anhaenge` aus dem freigegebenen Ordner |
 | `antworten` | schreiben | Antwort-Entwurf mit richtigem Thread und Zitat; optional `anhaenge`; sendet nichts |
-| `entwurf_senden` | senden | nur mit `SEND_ENABLED=true` registriert; **lehnt Entwürfe mit Anhängen ab** |
+| `entwurf_senden` | senden | nur mit `SEND_ENABLED=true` registriert; Entwürfe **mit Anhängen nur an die Vertrauensliste** |
 | `mail_senden` | senden | nur mit `SEND_ENABLED=true` registriert; hat keinen Anhang-Parameter |
 
-**Anhänge gibt es nur im Entwurf.** Dateien aus genau einem freigegebenen Ordner können an Entwürfe gehängt werden;
-gesendet werden solche Entwürfe ausschließlich von dir selbst in Proton Mail. Claude sieht nur Dateinamen, nie Inhalte.
+**Anhänge laufen immer über einen Entwurf.** Dateien aus genau einem freigegebenen Ordner können an Entwürfe gehängt
+werden. Gesendet werden solche Entwürfe über `entwurf_senden` **nur, wenn jeder Empfänger (An und Cc) auf deiner
+Vertrauensliste steht** (`ATTACHMENT_SEND_ALLOWLIST` in der `.env`, z. B. die Adresse eines Familienmitglieds).
+An alle anderen sendest du sie selbst in Proton Mail. Ist die Liste leer, verlässt kein Anhang das Postfach über
+diesen Server. Claude sieht nur Dateinamen, nie Inhalte.
 
 ---
 
@@ -207,7 +210,7 @@ geänderte Secret-*Inhalte* nicht als Konfigurationsänderung.)
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-79 Testfälle (teils parametrisiert, insgesamt 94 Durchläufe) ohne Netzwerk: Textbereinigung, Suche, Ordnen gegen
+82 Testfälle (teils parametrisiert, insgesamt 97 Durchläufe) ohne Netzwerk: Textbereinigung, Suche, Ordnen gegen
 einen Fake-IMAP-Client (u. a. „nie EXPUNGE außerhalb von Label-Ordnern“), Sendeschutz, kompletter OAuth-Flow
 gegen die echte App (PKCE, Code-Wiederverwendung, fremde Redirects, Sperre, Refresh-Rotation mit
 Wiederverwendungs-Erkennung, Widerruf) und RFC-6238-Testvektoren.
@@ -303,7 +306,7 @@ wo Daten das Postfach **verlassen**:
 | **Nur bekannte Empfänger** | Gesendet wird nur an Adressen mit bisherigem Mailverkehr – `evil@example` wird abgelehnt |
 | Sendelimit | max. 10 Mails/Stunde, max. 5 Empfänger |
 | Kein Weiterleiten | Postfachinhalte lassen sich nicht als Anhang abziehen |
-| **Anhänge nur im Entwurf** | Dateien aus dem freigegebenen Ordner landen nur in Entwürfen; beide Sende-Tools lehnen Mails mit Anhängen hart ab. Abschicken kannst nur du in Proton Mail. Pfade außerhalb des Ordners (`..`, absolute Pfade, Verknüpfungen) werden abgewiesen; der Ordner ist im Container schreibgeschützt |
+| **Anhänge nur an die Vertrauensliste** | Dateien aus dem freigegebenen Ordner landen zuerst in einem Entwurf. Gesendet werden Mails mit Anhang nur, wenn *alle* Empfänger auf der von dir gepflegten Liste stehen – sonst lehnt die Sendeprüfung hart ab. Pfade außerhalb des Ordners (`..`, absolute Pfade, Verknüpfungen) werden abgewiesen; der Ordner ist im Container schreibgeschützt |
 | Entwurf → Bestätigung | Tool-Beschreibungen verlangen Vorlesen + ausdrückliche Zustimmung; Sende-Tools sind als *destruktiv* markiert, claude.ai fragt nach |
 | Kein endgültiges Löschen | Schlimmster Fall beim Ordnen: Mails landen im Papierkorb / Archiv – wiederherstellbar |
 
@@ -315,10 +318,13 @@ wo Daten das Postfach **verlassen**:
   erzeugen, könnte eine Injection Daten über *diese* Wege abfließen lassen (z. B. Mailinhalt in einer URL).
   Das liegt außerhalb dieses Servers. Empfehlung: Mail-Aufgaben in Chats ohne Web-Abruf erledigen und
   Tool-Freigaben in claude.ai nicht pauschal auf „immer erlauben“ stellen.
-- **Anhang im Entwurf übersehen:** Eine Injection könnte Claude dazu bringen, eine Datei aus dem freigegebenen
-  Ordner an einen Antwort-Entwurf an den Angreifer zu hängen. Sie verlässt das Postfach erst, wenn **du** den
-  Entwurf in Proton sendest – also vor dem Senden immer Empfänger und Anhänge prüfen. Lege in den Ordner nur, was
-  du bewusst anhängen willst.
+- **Anhänge an Fremde:** Eine Injection könnte Claude dazu bringen, eine Datei aus dem freigegebenen Ordner an
+  einen Antwort-Entwurf an den Angreifer zu hängen. Senden kann der Server das nicht (Angreifer steht nicht auf der
+  Vertrauensliste); raus geht es erst, wenn **du** den Entwurf in Proton sendest – also vorher Empfänger und
+  Anhänge prüfen. Lege in den Ordner nur, was du bewusst verschicken willst.
+- **Anhänge an Vertrauenspersonen:** An Adressen auf der Liste kann eine Injection Dateien aus dem Ordner schicken
+  lassen, wenn du die Bestätigung übersiehst. Halte die Liste deshalb kurz und nur mit Menschen, denen du die
+  Dateien im Ordner ohnehin geben würdest.
 - **Durcheinander statt Datenabfluss:** Eine Injection könnte Mails massenhaft archivieren, in den Papierkorb
   verschieben oder als gelesen markieren. Ärgerlich, aber umkehrbar.
 

@@ -82,10 +82,17 @@ def test_add_attachments_to_message(folder):
     assert not has_attachments(build_message(ME, ["max@example.com"], "x", "y"))
 
 
-# ---------- Ablauf: Entwurf mit Anhang ja, Senden nein ----------
+# ---------- Ablauf: Entwurf mit Anhang ja, Senden nur an die Vertrauensliste ----------
+
+TRUSTED = "papa@example.de"
+
 
 @pytest.fixture
-def env(folder, tmp_path, monkeypatch):
+def env(folder, tmp_path, monkeypatch, allowlist=TRUSTED):
+    return _make_env(folder, tmp_path, monkeypatch, allowlist)
+
+
+def _make_env(folder, tmp_path, monkeypatch, allowlist):
     drafts: dict[str, bytes] = {}
     sent: list = []
 
@@ -100,7 +107,8 @@ def env(folder, tmp_path, monkeypatch):
     monkeypatch.setattr(MailStore, "move", lambda self, *a, **k: ("Trash", 1))
     monkeypatch.setattr(server_module, "send_message", lambda settings, msg: sent.append(msg))
     settings = load_settings({"BRIDGE_USER": ME, "BRIDGE_PASSWORD": "p", "BRIDGE_CERT_SHA256": "00",
-                              "SEND_ENABLED": "true", "DATA_DIR": str(tmp_path), "ATTACHMENT_DIR": str(folder)})
+                              "SEND_ENABLED": "true", "DATA_DIR": str(tmp_path), "ATTACHMENT_DIR": str(folder),
+                              "ATTACHMENT_SEND_ALLOWLIST": allowlist})
     mcp = server_module.build_server(settings)
 
     def call(name, **args):
@@ -111,7 +119,7 @@ def env(folder, tmp_path, monkeypatch):
     return call, sent, drafts, mcp
 
 
-def test_draft_with_attachment_is_created_but_never_sent(env):
+def test_attachment_to_untrusted_recipient_is_drafted_but_never_sent(env):
     call, sent, drafts, _ = env
     assert [f["name"] for f in call("dateien_auflisten")["dateien"]] == ["Lebenslauf.pdf", "unter/Zeugnis.pdf"]
     d = call("entwurf_erstellen", an=["max@example.com"], betreff="Bewerbung", text="Hallo", anhaenge=["Lebenslauf.pdf"])
@@ -119,7 +127,30 @@ def test_draft_with_attachment_is_created_but_never_sent(env):
     stored = email.message_from_bytes(drafts[d["entwurf_id"]], policy=policy.default)
     assert [p.get_content() for p in stored.iter_attachments()] == [b"%PDF-1.4 cv"]
     blocked = call("entwurf_senden", entwurf_id=d["entwurf_id"])
-    assert "Anhänge" in blocked["FEHLER"] and sent == []
+    assert "Vertrauensliste" in blocked["FEHLER"] and "max@example.com" in blocked["FEHLER"] and sent == []
+
+
+def test_attachment_to_trusted_recipient_is_sent_with_attachment(env):
+    call, sent, _, _ = env
+    d = call("entwurf_erstellen", an=["Papa@Example.de"], betreff="Bewerbung", text="Hallo Papa",
+             anhaenge=["Lebenslauf.pdf", "unter/Zeugnis.pdf"])
+    assert "entwurf_senden" in d["hinweis"]
+    r = call("entwurf_senden", entwurf_id=d["entwurf_id"])
+    assert r["gesendet"] is True and r["anhaenge"] == ["Lebenslauf.pdf", "Zeugnis.pdf"]
+    assert [p.get_content() for p in sent[0].iter_attachments()] == [b"%PDF-1.4 cv", b"%PDF-1.4 z"]
+
+
+def test_every_recipient_must_be_trusted(env):
+    call, sent, _, _ = env
+    d = call("entwurf_erstellen", an=[TRUSTED], cc=["fremd@example.com"], betreff="x", text="y", anhaenge=["Lebenslauf.pdf"])
+    r = call("entwurf_senden", entwurf_id=d["entwurf_id"])
+    assert "fremd@example.com" in r["FEHLER"] and sent == []
+
+
+def test_empty_allowlist_never_sends_attachments(folder, tmp_path, monkeypatch):
+    call, sent, _, _ = _make_env(folder, tmp_path, monkeypatch, allowlist="")
+    d = call("entwurf_erstellen", an=[TRUSTED], betreff="x", text="y", anhaenge=["Lebenslauf.pdf"])
+    assert "Vertrauensliste" in call("entwurf_senden", entwurf_id=d["entwurf_id"])["FEHLER"] and sent == []
 
 
 def test_draft_outside_folder_rejected_and_nothing_stored(env):

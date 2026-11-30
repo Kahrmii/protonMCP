@@ -73,6 +73,18 @@ def add_attachments(msg: EmailMessage, files) -> None:
                            filename=f.name.rsplit("/", 1)[-1])
 
 
+def copy_attachments(source: EmailMessage, target: EmailMessage) -> list[str]:
+    """Übernimmt die Anhänge eines Entwurfs in die neu aufgebaute Versand-Mail."""
+    names = []
+    for part in source.iter_attachments() if source.is_multipart() else []:
+        payload = part.get_payload(decode=True) or b""
+        name = part.get_filename() or "anhang"
+        target.add_attachment(payload, maintype=part.get_content_maintype(), subtype=part.get_content_subtype(),
+                              filename=name)
+        names.append(name)
+    return names
+
+
 def has_attachments(msg: EmailMessage) -> bool:
     return any(True for _ in msg.iter_attachments()) if msg.is_multipart() else False
 

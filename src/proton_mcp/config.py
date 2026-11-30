@@ -49,6 +49,8 @@ class Settings:
     max_attachments: int = 10
     max_attachment_bytes: int = 20 * 1024 * 1024
     max_attachments_total_bytes: int = 25 * 1024 * 1024   # Proton-Limit pro Mail
+    # Nur an diese Adressen dürfen Entwürfe MIT Anhang gesendet werden (leer = niemals)
+    attachment_send_allowlist: list[str] = field(default_factory=list)
     # --- OAuth ---
     # Öffentliche Basis-URL, unter der claude.ai den Server erreicht (z. B. https://pc.tailnet.ts.net)
     public_url: str = ""
@@ -98,6 +100,7 @@ def load_settings(env: Mapping[str, str] | None = None) -> Settings:
         max_attachments=int(env.get("MAX_ATTACHMENTS", "10")),
         max_attachment_bytes=int(float(env.get("MAX_ATTACHMENT_MB", "20")) * 1024 * 1024),
         max_attachments_total_bytes=int(float(env.get("MAX_ATTACHMENTS_TOTAL_MB", "25")) * 1024 * 1024),
+        attachment_send_allowlist=[a.strip().lower() for a in env.get("ATTACHMENT_SEND_ALLOWLIST", "").split(",") if a.strip()],
         public_url=env.get("PUBLIC_URL", "").strip().rstrip("/"),
         oauth_password_hash=_read_secret(env, "OAUTH_PASSWORD_HASH"),
         oauth_totp_secret=_read_secret(env, "OAUTH_TOTP_SECRET"),

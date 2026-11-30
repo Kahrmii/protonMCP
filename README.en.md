@@ -80,11 +80,14 @@ Responses are compact JSON without empty fields.
 | `dateien_auflisten` | read | List files in the shared attachment folder (name/type/size only); only if a folder is configured |
 | `entwurf_erstellen` | write | Create a draft; sends nothing; optional `anhaenge` from the shared folder |
 | `antworten` | write | Reply draft with correct threading and quote; optional `anhaenge`; sends nothing |
-| `entwurf_senden` | send | Only registered with `SEND_ENABLED=true`; **refuses drafts with attachments** |
+| `entwurf_senden` | send | Only registered with `SEND_ENABLED=true`; drafts **with attachments only to the trusted list** |
 | `mail_senden` | send | Only registered with `SEND_ENABLED=true`; has no attachment parameter |
 
-**Attachments exist only in drafts.** Files from exactly one shared folder can be attached to drafts;
-such drafts are sent exclusively by you in Proton Mail. Claude only sees file names, never contents.
+**Attachments always go through a draft.** Files from exactly one shared folder can be attached to drafts.
+Such drafts are sent via `entwurf_senden` **only if every recipient (To and Cc) is on your trusted list**
+(`ATTACHMENT_SEND_ALLOWLIST` in `.env`, e.g. a family member's address). For everyone else you send them
+yourself in Proton Mail. If the list is empty, no attachment ever leaves the mailbox through this server.
+Claude only sees file names, never contents.
 
 ---
 
@@ -210,7 +213,7 @@ secret *contents* as a configuration change.)
 .venv\Scripts\python.exe -m pytest -q
 ```
 
-79 test cases (some parametrized, 94 runs in total), no network needed: text cleaning, search, organizing against a
+82 test cases (some parametrized, 97 runs in total), no network needed: text cleaning, search, organizing against a
 fake IMAP client (e.g. “never EXPUNGE outside label folders”), send protection, the complete OAuth flow against the
 real app (PKCE, code reuse, foreign redirects, lockout, refresh rotation with reuse detection, revocation) and the
 RFC 6238 test vectors.
@@ -301,7 +304,7 @@ data from instructions – so protection is layered, mainly where data would **l
 | **Known recipients only** | Mail is only sent to addresses with prior correspondence – `evil@example` is rejected |
 | Send limit | max. 10 mails/hour, max. 5 recipients |
 | No forwarding | Mailbox content cannot be exfiltrated as attachments |
-| **Attachments in drafts only** | Files from the shared folder only end up in drafts; both send tools hard-refuse mails with attachments. Only you can send them in Proton Mail. Paths outside the folder (`..`, absolute paths, links) are rejected; the folder is mounted read-only in the container |
+| **Attachments only to the trusted list** | Files from the shared folder first end up in a draft. Mails with attachments are only sent if *all* recipients are on the list you maintain – otherwise the send check hard-refuses. Paths outside the folder (`..`, absolute paths, links) are rejected; the folder is mounted read-only in the container |
 | Draft → confirmation | Tool descriptions require reading back + explicit consent; send tools are marked *destructive*, claude.ai asks |
 | No permanent deletion | Worst case when organizing: mails end up in trash/archive – recoverable |
 
@@ -313,9 +316,12 @@ data from instructions – so protection is layered, mainly where data would **l
   an injection could exfiltrate data through *those* channels (e.g. mail content in a URL). That is outside this
   server. Recommendation: handle mail tasks in chats without web fetch, and don't set tool permissions in claude.ai
   to “always allow”.
-- **Overlooked attachment in a draft:** an injection could make Claude attach a file from the shared folder to a
-  reply draft addressed to the attacker. It only leaves the mailbox when **you** send the draft in Proton – so always
-  check recipients and attachments before sending. Only put files into the folder that you deliberately want to attach.
+- **Attachments to strangers:** an injection could make Claude attach a file from the shared folder to a reply
+  draft addressed to the attacker. The server cannot send it (the attacker is not on the trusted list); it only leaves
+  when **you** send the draft in Proton – so check recipients and attachments first. Only put files into the folder
+  that you deliberately want to send.
+- **Attachments to trusted people:** to addresses on the list, an injection could get files from the folder sent if
+  you overlook the confirmation. Keep the list short, with only people you would give these files to anyway.
 - **Mess instead of exfiltration:** an injection could mass-archive, trash or mark mails as read. Annoying, but reversible.
 
 ### Further points
