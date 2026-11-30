@@ -50,7 +50,7 @@ mit Proton und ist über **Tailscale Funnel** per HTTPS erreichbar – geschütz
 | `src/proton_mcp/config.py` | Konfiguration aus Umgebung / Docker Secrets |
 | `scripts/setup_auth.py` | Passwort + TOTP für die Login-Seite einrichten |
 | `scripts/env_to_secrets.py` | Geheimwerte aus `.env` nach `secrets/` verschieben |
-| `scripts/bridge_fingerprint.py` | SHA-256-Fingerabdruck des Bridge-Zertifikats ausgeben |
+| `scripts/bridge_fingerprint.py` | SHA-256-Fingerabdruck aus der von der Bridge exportierten `cert.pem` (Abgleich mit der laufenden Bridge) |
 | `scripts/oauth_smoke_test.py` | OAuth-Flow wie claude.ai durchspielen (lokal) |
 | `scripts/measure_optimization.py` | Einsparung der Text-Optimierung an echten Mails messen (nur Zahlen) |
 | `secrets/*.txt` | Docker Secrets (nicht im Git) |
@@ -102,9 +102,11 @@ copy .env.example .env
 
 1. **Bridge-Zugangsdaten**: In der Bridge unter *Konto → Mail-Client konfigurieren* die Adresse als `BRIDGE_USER`
    und das **Bridge-Passwort** (nicht das Proton-Passwort) als `BRIDGE_PASSWORD` in die `.env` eintragen.
-2. **Zertifikat pinnen**: Ausgabe als `BRIDGE_CERT_SHA256` eintragen.
+2. **Zertifikat pinnen**: In der Bridge unter *Einstellungen → Erweitert → TLS-Zertifikate exportieren* nach
+   `secrets\bridge-cert` exportieren, **`key.pem` danach löschen**, dann den Fingerabdruck **aus der Exportdatei**
+   berechnen (die laufende Bridge dient nur zum Abgleich) und als `BRIDGE_CERT_SHA256` eintragen:
    ```bash
-   .venv\Scripts\python.exe scripts\bridge_fingerprint.py
+   .venv\Scripts\python.exe scripts\bridge_fingerprint.py secrets\bridge-cert\cert.pem
    ```
 3. **Login einrichten** (Passwort ≥ 14 Zeichen + Authenticator-App):
    ```bash
@@ -194,9 +196,17 @@ docker image inspect python:3.14-slim --format "{{index .RepoDigests 0}}"
 
 Den Digest in beiden `FROM`-Zeilen des `Dockerfile` ersetzen, Datum im Kommentar anpassen, `docker compose up -d --build`.
 
-**Proton Bridge**: aktualisiert sich selbst. Ändert sich dabei das Zertifikat (z. B. nach Neuinstallation),
-schlägt jeder Aufruf mit „TLS-Zertifikat der Bridge passt nicht“ fehl – dann `bridge_fingerprint.py` erneut
-ausführen, Wert eintragen, `docker compose up -d`. **Vorher prüfen, warum** sich das Zertifikat geändert hat.
+**Proton Bridge**: aktualisiert sich selbst. Ändert sich das Zertifikat (z. B. nach Neuinstallation oder
+Neu-Anmeldung), schlägt jeder Aufruf mit „TLS-Zertifikat der Bridge passt nicht“ fehl. Dann:
+1. **Vorher prüfen, warum** sich das Zertifikat geändert hat.
+2. Zertifikat in der Bridge neu exportieren (siehe Ersteinrichtung, Schritt 2), `key.pem` löschen.
+3. `bridge_fingerprint.py secrets\bridge-cert\cert.pem` – bricht ab, wenn die laufende Bridge ein *anderes*
+   Zertifikat zeigt als die Exportdatei.
+4. Wert in die `.env` eintragen, `docker compose up -d`.
+
+**Nie** den Fingerabdruck einfach von der laufenden Verbindung übernehmen – sonst vertraut man jedem
+Zertifikat, das gerade antwortet, und das Pinning ist wertlos. Nach einer Neu-Anmeldung ist meist auch das
+Bridge-Passwort neu (siehe nächster Punkt).
 
 **Bridge-Passwort tauschen**: In der Bridge Konto ab- und wieder anmelden, neues Passwort in
 `secrets\bridge_password.txt` schreiben, `docker compose restart`. (`up -d` reicht hier nicht: Compose erkennt
